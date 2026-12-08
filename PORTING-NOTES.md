@@ -646,6 +646,76 @@ cmake -S tools/linux-validate -B /tmp/ss-linux -G Ninja \
 cmake --build /tmp/ss-linux && /tmp/ss-linux/bin/Release/processortests   # Linux only
 ```
 
+## Windows (branch `WindowsBuild`, 8 Dec 2026)
+
+One repo, one `main`: the Windows VST3 is built from exactly the same
+sources, by GitHub Actions. No Windows branch is kept once this merges.
+Same class UIDs, same `PLUGIN_VERSION`, so a project saved on the Mac opens
+with the plug-in on Windows and the other way round. Windows gets the VST3
+only; the Audio Unit is Mac-only.
+
+| What | Chosen | Why |
+|---|---|---|
+| C++ runtime | **Static** (`SMTG_USE_STATIC_CRT ON`, i.e. `/MT`), set in `if(WIN32)` before `add_subdirectory` | With `/MD` the plug-in needs the VC++ Redistributable; on a PC without it the DAW just doesn't list it |
+| Plug-in link | **Off** on Windows (`SMTG_CREATE_PLUGIN_LINK 0`); unchanged (on) on the Mac | The SDK's symlink into `Common Files\VST3` needs admin rights and fails a normal build. Install by copying |
+| Instruction set | **MSVC default x64 (SSE2)** — no `/arch:AVX2` | AVX code crashes the host on an old CPU, and the test PC may be old |
+| Source charset | `/utf-8` (MSVC) | The comments are UTF-8; avoids C4819 on non-English locales |
+| `<windows.h>` | `NOMINMAX` on the plug-in target | `Licence*.cpp` include it (ShellExecute, MoveFileEx); its `min`/`max` macros break `std::min`/`std::max` |
+| Denormal guard | `_ReadWriteBarrier()` beside `_mm_setcsr` under MSVC | The GCC/Clang `asm` barrier was compiled out on MSVC, leaving nothing to stop arithmetic moving across the mode switch |
+| Line endings | `.gitattributes`: `.sh`/`.py` LF, `.bat` CRLF, `installer/scripts-*/*` LF, presets and images binary | Git on Windows would otherwise check scripts out CRLF; committed back, they break on the Mac |
+| Tests | CTest: `dsp`, `layout` everywhere; `licence` not on Windows (its harness uses `mkdtemp`/`unistd.h`, the code under test is portable) | `ctest` runs them on every platform; `tools/run-tests.sh` still works as before |
+| CI | `.github/workflows/build.yml`: macos-latest + windows-latest on every push, PR and by hand. VST3 SDK cached by tag | The repo is public, so minutes are free. The Mac job uses Makefiles, so it builds the VST3 but **not** the AU — `auval`, signing and the .pkg stay on the Mac |
+
+The licence code was already Windows-aware: the file is
+`%APPDATA%\R2Project\licence.json`, and "Get activation code" uses
+`ShellExecuteA`. Licensing is off (`kLicensingEnabled = false`), so neither
+runs in the shipped build.
+
+**Not changed:** `CMAKE_OSX_DEPLOYMENT_TARGET` is still set unconditionally
+before `project()` (CMake ignores it off Apple). The AU block was already
+guarded by `if(APPLE)` / the Xcode generator. No files were moved.
+
+### Building on Windows
+
+```bat
+setup-vs.bat                         rem configure build\ (first run clones the SDK) and open the solution
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Output: `build\VST3\Release\R2Synth.vst3` — a **folder**; the DLL is
+`Contents\x86_64-win\R2Synth.vst3` inside it. CI uploads it as the artifact
+**R2Synth-windows-vst3** (kept 90 days).
+
+### Installing on the test PC (no compiler needed)
+
+1. GitHub > **Actions** > the run > **Artifacts** > `R2Synth-windows-vst3`.
+2. Right-click the zip > Properties > **Unblock**, then unzip.
+3. Copy the whole `R2Synth.vst3` folder to `C:\Program Files\Common Files\VST3`.
+4. Rescan in the DAW (REAPER is light on an old PC).
+
+Needs 64-bit Windows 10 or 11. Check: it scans and loads; the panel opens,
+scales with Windows display scaling and closes cleanly; automation; save
+and reopen a project; open a **Mac-saved** project and check the settings
+come back; CPU use.
+
+### Verification (8 Dec 2026)
+
+| What | Result |
+|---|---|
+| `tools/run-tests.sh` in the Mac's Linux VM (arm64) | DSP 534 / 0, Layout 2429 / 0, Licence 167 / 0, installer stubs pass |
+| Full CMake configure + build on Linux x86-64 (GCC 13, Ninja) with the new CMakeLists | Plug-in builds; **SDK validator 47 passed, 0 failed**; `ctest` **3 / 3** |
+| Workflow YAML | parses |
+
+**Not verified here:** MSVC itself — it cannot run on the Mac or in Linux.
+The first GitHub Actions run is the real Windows check; read it with
+`gh run watch` / `gh run view --log-failed`, fix, and merge to `main` only
+when both jobs are green. Then listen to it on the PC.
+
+**Follow-ups:** a Windows installer (Inno Setup into `Common Files\VST3`),
+Windows code signing (SignPath), and attaching the Windows zip to the same
+GitHub Release as the Mac `.pkg`.
+
 ## SDK decision
 
 **In-tree clone**: the first `./setup-xcode.sh` clones the VST3 SDK (~250 MB)
