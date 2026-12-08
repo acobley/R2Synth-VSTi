@@ -664,7 +664,7 @@ only; the Audio Unit is Mac-only.
 | Denormal guard | `_ReadWriteBarrier()` beside `_mm_setcsr` under MSVC | The GCC/Clang `asm` barrier was compiled out on MSVC, leaving nothing to stop arithmetic moving across the mode switch |
 | Line endings | `.gitattributes`: `.sh`/`.py` LF, `.bat` CRLF, `installer/scripts-*/*` LF, presets and images binary | Git on Windows would otherwise check scripts out CRLF; committed back, they break on the Mac |
 | Tests | CTest: `dsp`, `layout` everywhere; `licence` not on Windows (its harness uses `mkdtemp`/`unistd.h`, the code under test is portable) | `ctest` runs them on every platform; `tools/run-tests.sh` still works as before |
-| CI | `.github/workflows/build.yml`: macos-latest + windows-latest on every push, PR and by hand. VST3 SDK cached by tag | The repo is public, so minutes are free. The Mac job uses Makefiles, so it builds the VST3 but **not** the AU — `auval`, signing and the .pkg stay on the Mac |
+| CI | `.github/workflows/build.yml`: **Windows only** (windows-latest) on every push, PR and by hand: build, `ctest`, upload the .vst3. VST3 SDK cached by tag | The Mac version (VST3, AU, `auval`, signing, .pkg) is built and tested locally on the Mac, by decision (8 Dec). The repo is public, so minutes are free |
 
 The licence code was already Windows-aware: the file is
 `%APPDATA%\R2Project\licence.json`, and "Get activation code" uses
@@ -722,7 +722,7 @@ x86_64-w64-mingw32-g++ -std=c++17 -fsyntax-only -DRELEASE=1 -DWIN32 -D_WINDOWS \
 **Not verified here:** MSVC itself — it cannot run on the Mac or in Linux.
 The first GitHub Actions run is the real Windows check; read it with
 `gh run watch` / `gh run view --log-failed`, fix, and merge to `main` only
-when both jobs are green. Then listen to it on the PC.
+when the Windows job is green. Then listen to it on the PC.
 
 **Follow-ups:** a Windows installer (Inno Setup into `Common Files\VST3`),
 Windows code signing (SignPath), and attaching the Windows zip to the same
