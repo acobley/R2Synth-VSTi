@@ -1,0 +1,16 @@
+# Line endings. Git on Windows would otherwise check scripts out with CRLF,
+# and if one were committed back the Mac's shell would choke on it.
+* text=auto
+*.sh   text eol=lf
+*.py   text eol=lf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# The installer's postinstall scripts have no extension but are shell scripts.
+installer/scripts-*/* text eol=lf
+
+# Binary.
+*.png       binary
+*.bmp       binary
+*.wav       binary
+*.vstpreset binary

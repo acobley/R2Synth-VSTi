@@ -10,7 +10,8 @@
 # drop your sources in source/ and your artwork in resource/.
 #
 # Quick start:
-#     ./setup-xcode.sh
+#     ./setup-xcode.sh          (Mac)
+#     setup-vs.bat              (Windows - VST3 only)
 #
 # Or by hand:
 #     cmake -B build -G Xcode
@@ -296,7 +297,40 @@ endif()
 set(SMTG_ENABLE_VST3_HOSTING_EXAMPLES 0 CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VST3_PLUGIN_EXAMPLES  0 CACHE BOOL "" FORCE)
 set(SMTG_ENABLE_VSTGUI_SUPPORT        1 CACHE BOOL "" FORCE)
-set(SMTG_CREATE_PLUGIN_LINK           1 CACHE BOOL "" FORCE)
+
+#-----------------------------------------------------------------------------
+# PLATFORM SETTINGS: macOS links the built bundle into ~/Library/Audio/Plug-Ins
+# after every build, as it always has. Windows does not - see below.
+#-----------------------------------------------------------------------------
+if(WIN32)
+    # The SDK's post-build "plug-in link" is a symlink into
+    # C:\Program Files\Common Files\VST3, which needs administrator rights:
+    # a normal build (and every CI build) fails at the very end without them.
+    # Install on Windows by copying the .vst3 folder instead.
+    set(SMTG_CREATE_PLUGIN_LINK 0 CACHE BOOL "" FORCE)
+
+    # STATIC C++ RUNTIME (/MT). With the default /MD the plug-in needs the
+    # Visual C++ Redistributable, and on a PC without it the DAW simply does
+    # not list the plug-in - no error anywhere. Read by the SDK's
+    # smtg_setup_platform_toolset(), so it has to be set before
+    # add_subdirectory below. It applies to every target, the tests included,
+    # so nothing mixes the two runtimes.
+    set(SMTG_USE_STATIC_CRT ON CACHE BOOL "" FORCE)
+
+    # Deliberately NO /arch:AVX2 (or AVX): MSVC's default x64 baseline is
+    # SSE2, which runs on any 64-bit PC. A build with newer instruction sets
+    # crashes the host on a processor that lacks them, and the Windows test
+    # PC may be old.
+else()
+    set(SMTG_CREATE_PLUGIN_LINK 1 CACHE BOOL "" FORCE)
+endif()
+
+if(MSVC)
+    # The sources are UTF-8 (the comments have em dashes and the like). Without
+    # this MSVC reads them in the PC's code page and warns (C4819) on some
+    # locales.
+    add_compile_options(/utf-8)
+endif()
 
 set(SMTG_VSTGUI_ROOT "${VST3_SDK_ROOT}")
 
@@ -408,6 +442,10 @@ if(SMTG_MAC)
         )
     endif()
 elseif(SMTG_WIN)
+    # source/Licence*.cpp include <windows.h> (ShellExecute, MoveFileEx).
+    # Without NOMINMAX it defines min() and max() as macros and breaks every
+    # std::min / std::max after it.
+    target_compile_definitions(${PLUGIN_NAME} PRIVATE NOMINMAX)
     if(MSVC)
         set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT ${PLUGIN_NAME})
     endif()
@@ -470,6 +508,67 @@ if(PORT_AU_ENABLED AND SMTG_ENABLE_AUV2_BUILDS)
     endif()
 elseif(PORT_AU_ENABLED)
     message(WARNING "${PLUGIN_NAME}: the VST3 SDK did not enable AUv2 builds - no Audio Unit target")
+endif()
+
+#-----------------------------------------------------------------------------
+# Tests, run by CTest on every platform (and by GitHub Actions on every push)
+#
+#     ctest --test-dir build -C Release --output-on-failure
+#
+# The same suites tools/run-tests.sh builds by hand. None links the VST3 SDK;
+# the layout suite reads one header-only SDK file. tests/ProcessorTests.cpp
+# needs the SDK built as libraries and stays in tools/linux-validate/.
+#-----------------------------------------------------------------------------
+option(PORT_BUILD_TESTS "Build the SDK-free test suites and register them with CTest" ON)
+
+if(PORT_BUILD_TESTS)
+    enable_testing()
+
+    # DSP: SDK-free.
+    add_executable(${PLUGIN_NAME}-dsptests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/DspTests.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/source/R2SynthDsp.cpp")
+    target_compile_features(${PLUGIN_NAME}-dsptests PRIVATE cxx_std_17)
+    target_include_directories(${PLUGIN_NAME}-dsptests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/source")
+    # The suite holds the ladder BIT-IDENTICAL to SpaceDub's loop, so a fused
+    # multiply-add in one copy and not the other fails it - see run-tests.sh.
+    # MSVC does not contract under its default /fp:precise (VS 2022 and later).
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${PLUGIN_NAME}-dsptests PRIVATE -ffp-contract=off)
+    endif()
+    add_test(NAME dsp COMMAND ${PLUGIN_NAME}-dsptests)
+
+    # Layout and panel text: one header-only SDK file.
+    add_executable(${PLUGIN_NAME}-layouttests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/LayoutTests.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/source/R2SynthReadouts.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/source/R2SynthParams.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/source/R2SynthDsp.cpp")
+    target_compile_features(${PLUGIN_NAME}-layouttests PRIVATE cxx_std_17)
+    target_include_directories(${PLUGIN_NAME}-layouttests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/source" "${VST3_SDK_ROOT}")
+    add_test(NAME layout COMMAND ${PLUGIN_NAME}-layouttests)
+
+    # Licence: the suite uses POSIX (mkdtemp, unistd.h) for its scratch
+    # directories, so it runs on the Mac and Linux only. The licence code it
+    # tests is the same on Windows; only the harness is POSIX.
+    if(NOT WIN32)
+        add_executable(${PLUGIN_NAME}-licencetests
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/LicenceTests.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/source/LicenceKey.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/source/LicenceSha256.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/source/LicenceState.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/source/LicenceStore.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/licence/LicenceIssue.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/monocypher/monocypher.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/monocypher/monocypher-ed25519.c")
+        target_compile_features(${PLUGIN_NAME}-licencetests PRIVATE cxx_std_17)
+        target_include_directories(${PLUGIN_NAME}-licencetests PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/source"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/monocypher"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/licence")
+        add_test(NAME licence COMMAND ${PLUGIN_NAME}-licencetests)
+    endif()
 endif()
 
 message(STATUS "${PLUGIN_NAME}: using VST3 SDK at ${VST3_SDK_ROOT}")

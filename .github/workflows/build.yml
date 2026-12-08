@@ -1,0 +1,56 @@
+# Builds and tests R2Synth on macOS and Windows on every push, and keeps the
+# installable Windows plug-in as a downloadable artifact of the run.
+#
+# The repository is public, so Actions minutes are free on both runners.
+#
+# Mac signing, notarisation, the Audio Unit and the .pkg stay on the Mac
+# (installer/build-release.sh); this only proves the shared code builds and
+# passes its tests on both platforms. The macOS job uses CMake's default
+# generator, not Xcode, so it builds the VST3 without the Audio Unit.
+#
+# To get the Windows plug-in: Actions > this run > Artifacts >
+# R2Synth-windows-vst3. Unzip it and copy the whole R2Synth.vst3 folder to
+# C:\Program Files\Common Files\VST3.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The SDK is cloned into external/vst3sdk on the first configure
+      # (~250 MB). Keyed on the tag CMakeLists.txt pins (PORT_SDK_TAG).
+      - name: Cache the VST3 SDK
+        uses: actions/cache@v4
+        with:
+          path: external/vst3sdk
+          key: vst3sdk-v3.8.1_build_84-${{ runner.os }}
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload Windows plug-in
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: R2Synth-windows-vst3
+          # The wildcard keeps the R2Synth.vst3 folder itself in the zip
+          # (upload-artifact preserves the path after the first wildcard).
+          path: build/VST3/Release/*.vst3
+          if-no-files-found: error
