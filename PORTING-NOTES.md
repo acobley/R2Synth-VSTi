@@ -709,6 +709,19 @@ come back; CPU use.
 | First Actions run (Windows) | SDK, VSTGUI and validator selftest (51 / 0) built; **R2Synth failed**: `LicenceViews.cpp` had a class called `DialogBox`, which `<windows.h>` defines as a macro (`DialogBoxW`). Renamed `LicenceDialogBox` |
 | Every `source/*.cpp` + the DSP and layout tests, syntax-checked with MinGW against the Windows headers (`-DWIN32 -D_WINDOWS -DNOMINMAX -DUNICODE`) | 0 errors; the old `LicenceViews.cpp` reproduces the CI error, so the check catches this class of clash |
 
+| Second Actions run (Windows) | **R2Synth.vst3 built.** Layout suite passed; DSP **532 / 2**: both bit-for-bit SpaceDub checks failed. Cause: the SDK adds `/fp:fast` to every MSVC target (and `-ffast-math -ffp-contract=fast` under Xcode — `SMTG_PlatformToolset.cmake`), so the test's copy of SpaceDub's loop and the ladder were compiled differently. Fix: `port_strict_fp()` builds the **test** targets with `/fp:precise` (MSVC) or `-fno-fast-math -ffp-contract=off` (GCC/Clang), as `tools/run-tests.sh` does. The plug-in is left as the SDK builds it |
+| Same failure reproduced on Linux with `add_compile_options(-ffast-math -ffp-contract=fast -mfma)` | Old CMakeLists: DSP 533 / 1 (the resonance 2.5 check). New: **534 / 0**, ctest 3 / 3 |
+
+**Fast maths in the shipped plug-in (found 8 Dec, not changed).** Because
+of that SDK setting the plug-in itself is built with fast maths — on the
+Mac too, under Xcode, and every release so far has been. One consequence:
+with `-ffast-math` Clang assumes no NaN or infinity, so the
+`std::isfinite()` net in `scrub()` is compiled out. Measured: Clang
+`-O2 -ffast-math` gives `scrub(NaN) = -16` and `scrub(inf) = 16` (the clamp
+still bounds them), GCC gives `scrub(NaN) = NaN`. Not urgent — nothing
+known produces a NaN — but if the NaN net is meant to work, the DSP files
+want `-fno-finite-math-only` (or `/fp:precise` for MSVC).
+
 **Watch for on Windows:** any of our own names that `<windows.h>` also
 defines as a macro — `DialogBox`, `CreateWindow`, `DrawText`, `LoadImage`,
 `GetObject`, `SendMessage`, `CreateFont` and the like. Recheck with:

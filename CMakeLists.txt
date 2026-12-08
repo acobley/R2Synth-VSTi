@@ -524,18 +524,30 @@ option(PORT_BUILD_TESTS "Build the SDK-free test suites and register them with C
 if(PORT_BUILD_TESTS)
     enable_testing()
 
+    # STRICT IEEE ARITHMETIC FOR THE TESTS. The SDK turns fast maths on for
+    # every target it can reach - /fp:fast under MSVC, -ffast-math
+    # -ffp-contract=fast under Xcode (SMTG_PlatformToolset.cmake) - which
+    # lets the compiler reassociate and fuse. The DSP suite holds the ladder
+    # BIT-IDENTICAL to a verbatim copy of SpaceDub's loop, and with fast
+    # maths the two copies are compiled differently: on the first Windows
+    # run both bit-for-bit checks failed. The suites test the arithmetic,
+    # not the codegen, so they are built exactly as tools/run-tests.sh
+    # builds them. The plug-in itself is left as the SDK builds it.
+    function(port_strict_fp target)
+        if(MSVC)
+            target_compile_options(${target} PRIVATE /fp:precise)
+        elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+            target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off)
+        endif()
+    endfunction()
+
     # DSP: SDK-free.
     add_executable(${PLUGIN_NAME}-dsptests
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/DspTests.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/source/R2SynthDsp.cpp")
     target_compile_features(${PLUGIN_NAME}-dsptests PRIVATE cxx_std_17)
     target_include_directories(${PLUGIN_NAME}-dsptests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/source")
-    # The suite holds the ladder BIT-IDENTICAL to SpaceDub's loop, so a fused
-    # multiply-add in one copy and not the other fails it - see run-tests.sh.
-    # MSVC does not contract under its default /fp:precise (VS 2022 and later).
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${PLUGIN_NAME}-dsptests PRIVATE -ffp-contract=off)
-    endif()
+    port_strict_fp(${PLUGIN_NAME}-dsptests)
     add_test(NAME dsp COMMAND ${PLUGIN_NAME}-dsptests)
 
     # Layout and panel text: one header-only SDK file.
@@ -547,6 +559,7 @@ if(PORT_BUILD_TESTS)
     target_compile_features(${PLUGIN_NAME}-layouttests PRIVATE cxx_std_17)
     target_include_directories(${PLUGIN_NAME}-layouttests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/source" "${VST3_SDK_ROOT}")
+    port_strict_fp(${PLUGIN_NAME}-layouttests)
     add_test(NAME layout COMMAND ${PLUGIN_NAME}-layouttests)
 
     # Licence: the suite uses POSIX (mkdtemp, unistd.h) for its scratch
@@ -567,6 +580,7 @@ if(PORT_BUILD_TESTS)
             "${CMAKE_CURRENT_SOURCE_DIR}/source"
             "${CMAKE_CURRENT_SOURCE_DIR}/third_party/monocypher"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/licence")
+        port_strict_fp(${PLUGIN_NAME}-licencetests)
         add_test(NAME licence COMMAND ${PLUGIN_NAME}-licencetests)
     endif()
 endif()
