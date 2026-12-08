@@ -706,6 +706,18 @@ come back; CPU use.
 | `tools/run-tests.sh` in the Mac's Linux VM (arm64) | DSP 534 / 0, Layout 2429 / 0, Licence 167 / 0, installer stubs pass |
 | Full CMake configure + build on Linux x86-64 (GCC 13, Ninja) with the new CMakeLists | Plug-in builds; **SDK validator 47 passed, 0 failed**; `ctest` **3 / 3** |
 | Workflow YAML | parses |
+| First Actions run (Windows) | SDK, VSTGUI and validator selftest (51 / 0) built; **R2Synth failed**: `LicenceViews.cpp` had a class called `DialogBox`, which `<windows.h>` defines as a macro (`DialogBoxW`). Renamed `LicenceDialogBox` |
+| Every `source/*.cpp` + the DSP and layout tests, syntax-checked with MinGW against the Windows headers (`-DWIN32 -D_WINDOWS -DNOMINMAX -DUNICODE`) | 0 errors; the old `LicenceViews.cpp` reproduces the CI error, so the check catches this class of clash |
+
+**Watch for on Windows:** any of our own names that `<windows.h>` also
+defines as a macro — `DialogBox`, `CreateWindow`, `DrawText`, `LoadImage`,
+`GetObject`, `SendMessage`, `CreateFont` and the like. Recheck with:
+
+```sh
+x86_64-w64-mingw32-g++ -std=c++17 -fsyntax-only -DRELEASE=1 -DWIN32 -D_WINDOWS \
+  -DNOMINMAX -DUNICODE -D_UNICODE -I source -I external/vst3sdk \
+  -I external/vst3sdk/vstgui4 -I third_party/monocypher source/X.cpp
+```
 
 **Not verified here:** MSVC itself — it cannot run on the Mac or in Linux.
 The first GitHub Actions run is the real Windows check; read it with
