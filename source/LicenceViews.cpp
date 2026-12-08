@@ -53,7 +53,9 @@ CFontRef titleFont ()
 }
 
 /** Draws a frame round the dialog and fills it; mouse-transparent. */
-class DialogBox : public CView
+// Not "DialogBox": on Windows <windows.h> (included above) defines that as
+// a macro for DialogBoxW(...), and the class name stops being one.
+class LicenceDialogBox : public CView
 {
 public:
 	using CView::CView;
@@ -223,7 +225,7 @@ LicenceDialog::LicenceDialog (const CRect& size, R2Licence::LicenceStore& store,
 	const CCoord top = (size.getHeight () - kBoxHeight) / 2.;
 	mBox = CRect (left, top, left + kBoxWidth, top + kBoxHeight);
 
-	auto* box = new DialogBox (mBox);
+	auto* box = new LicenceDialogBox (mBox);
 	box->setMouseEnabled (false);
 	addView (box);
 
