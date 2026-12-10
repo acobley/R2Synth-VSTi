@@ -22,6 +22,9 @@ installer/.built-from
 
 # Signing material. None of this should ever be in a repository.
 *.cer
+*.crt
+*.key
+*.pem
 *.certSigningRequest
 *.p12
 *.pfx

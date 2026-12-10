@@ -712,6 +712,54 @@ come back; CPU use.
 | Second Actions run (Windows) | **R2Synth.vst3 built.** Layout suite passed; DSP **532 / 2**: both bit-for-bit SpaceDub checks failed. Cause: the SDK adds `/fp:fast` to every MSVC target (and `-ffast-math -ffp-contract=fast` under Xcode — `SMTG_PlatformToolset.cmake`), so the test's copy of SpaceDub's loop and the ladder were compiled differently. Fix: `port_strict_fp()` builds the **test** targets with `/fp:precise` (MSVC) or `-fno-fast-math -ffp-contract=off` (GCC/Clang), as `tools/run-tests.sh` does. The plug-in is left as the SDK builds it |
 | Same failure reproduced on Linux with `add_compile_options(-ffast-math -ffp-contract=fast -mfma)` | Old CMakeLists: DSP 533 / 1 (the resonance 2.5 check). New: **534 / 0**, ctest 3 / 3 |
 
+| Third Actions run (32d777d) | **Green**: plug-in built, `ctest` 2 / 2, artifact uploaded |
+
+### Installer and signing (10 Dec 2026) — taken from Worn Vinyl
+
+Copied from `../WornVinyl-VSTi` (its Windows installer has shipped since
+1.1.1.0), names changed and nothing else:
+
+- **`installer/windows/R2Synth.iss`** (Inno Setup 6), built by the workflow
+  after the plug-in: artifact **R2Synth-windows-installer**,
+  `R2Synth-<version>-windows-setup.exe`, version read from `PLUGIN_VERSION`.
+  Installs the whole `R2Synth.vst3` folder into
+  `C:\Program Files\Common Files\VST3` (fixed, no directory page), clears an
+  older copy first, needs admin, x64 Windows 10+, shows the GPL `LICENSE`,
+  adds an uninstaller. Inno Setup comes from the runner image or Chocolatey.
+  **AppId `{D7F8A1C7-0E59-4764-AEAD-9D42B3A4310C}` is permanent** — change it
+  and an upgrade installs beside the old version.
+- **`installer/windows/sign.ps1`** signs the DLL inside the bundle (before
+  either artifact is made) and the setup .exe: SHA-256, DigiCert timestamp,
+  three tries.
+- **The certificate is Worn Vinyl's**, `~/R2Project-keys/WornVinyl/wv-codesign.*`:
+  self-signed, `CN=AE Cobley, O=AE Cobley`, code signing, valid
+  3 Dec 2026 – 2 Dec 2031. One publisher name for all the plug-ins, so a PC
+  that trusts it for Worn Vinyl trusts R2Synth too. It goes to this
+  repository as two secrets, once, from the Mac:
+
+  ```sh
+  base64 -i ~/R2Project-keys/WornVinyl/wv-codesign.pfx | gh secret set WIN_CERT_PFX_BASE64 -R acobley/R2Synth-VSTi
+  gh secret set WIN_CERT_PASSWORD -R acobley/R2Synth-VSTi   # the .pfx export password, typed at the prompt
+  ```
+
+  Without them the workflow still builds everything, unsigned, and says so
+  in the "Check for signing certificate" step.
+- **What self-signed does and does not do:** it proves the files are
+  unchanged since signing, and on a PC where `wv-codesign.crt` is installed
+  into *Trusted Root* and *Trusted Publishers* the UAC prompt names
+  "AE Cobley". Everywhere else Windows says "Unknown publisher" and
+  SmartScreen warns — that needs a certificate from a trusted authority
+  (or Microsoft's Trusted Signing). The uninstaller inside setup is not
+  signed (Inno signs it only through its own SignTool hook).
+- `.gitignore` now also blocks `*.crt *.key *.pem` (it already had
+  `*.pfx *.p12 *.cer`): no certificate file belongs in the repository.
+
+**Not yet:** `installer/publish-release.sh` does not attach the Windows
+files to the GitHub Release. Worn Vinyl's does (from 1.1.1.0: it waits for
+the run, downloads both artifacts, checks them and attaches
+`<name>-<v>-windows-vst3.zip` and `-windows-setup.exe` with their SHA-256s);
+port that when R2Synth's next release is made.
+
 **Fast maths in the shipped plug-in (found 8 Dec, not changed).** Because
 of that SDK setting the plug-in itself is built with fast maths — on the
 Mac too, under Xcode, and every release so far has been. One consequence:
